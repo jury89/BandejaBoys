@@ -236,13 +236,27 @@ function FantasyRulesModal({ onClose, season }: { onClose: () => void; season: F
           </li>
         </ol>
 
+        <section className="fantasy-rulebook__score" aria-labelledby="fantasy-tiebreak-rules-title">
+          <h3 id="fantasy-tiebreak-rules-title">Spareggi delle formazioni Fanta</h3>
+          <p>
+            Se due formazioni chiudono con lo stesso totale fantasy, passa avanti chi ha il
+            <strong> capitano con il voto base più alto</strong>. Se i capitani sono pari,
+            conta la <strong>somma più alta dei voti base dei due giocatori</strong>.
+          </p>
+          <p>
+            Il voto base è la media dei giudizi ricevuti, prima di bonus, malus e moltiplicatore del capitano.
+            Se anche la somma è uguale, le formazioni condividono il piazzamento e i punti in classifica.
+            Due primi prendono 5 punti ciascuno e il terzo ne prende 1.
+          </p>
+        </section>
+
         <section className="fantasy-rulebook__score" aria-labelledby="fantasy-court-rules-title">
           <h3 id="fantasy-court-rules-title">Punti in campo · {season.label}</h3>
           {season.courtScoring === 'placement-v2' ? <>
             <p>I quattro titolari vengono ordinati per il totale individuale: media dei giudizi + bilancio set + bonus differenza game.</p>
             <p><strong>1°: 5 punti · 2°: 3 punti · 3°: 1 punto · 4°: 0 punti.</strong> Sostituiscono i vecchi punti presenza, non si sommano.</p>
             <p>Chi arriva primo è il Miglior giocatore della partita. A pari totale, stesso piazzamento e stessi punti: due primi ricevono 5 punti ciascuno, poi il terzo ne riceve 1 e il quarto 0.</p>
-            <p>Il Miglior giocatore può essere diverso da chi ha il Miglior giudizio medio: il bonus capitano resta legato soltanto al giudizio medio. I punti e gli spareggi delle formazioni Fanta non cambiano.</p>
+            <p>Il Miglior giocatore può essere diverso da chi ha il Miglior giudizio medio: il bonus capitano resta legato soltanto al giudizio medio.</p>
           </> : <>
             <p>Chi gioca in campo riceve {FANTASY_STARTER_LEAGUE_POINTS} punti; chi ottiene il giudizio medio migliore ne riceve {FANTASY_TOP_PERFORMER_LEAGUE_POINTS}.</p>
             <p>Dal 28 settembre 2026, con Inverno 2026/27, i titolari riceveranno 5, 3, 1 e 0 punti in base al totale individuale, con pari merito condivisi. Le partite estive conservano le regole attuali anche se calcolate più tardi.</p>
