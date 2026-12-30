@@ -171,7 +171,7 @@ const notifications = testUserId
         messages: motivationalMessages,
         recipientUserIds: motivationRecipientUserIds,
         motherNamesByUserId,
-      }),
+      }, fantasyRounds),
       ...collectFantasyNotifications(fantasyRounds, fantasyEntries, now),
     ]
 

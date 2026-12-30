@@ -108,6 +108,8 @@ vi.mock('../lib/repository', () => ({
       listener(dashboardTestState.reports)
       return vi.fn()
     },
+    subscribeFeedbackRound: vi.fn(),
+    dismissMatchFeedbackPrompt: vi.fn(),
     subscribeFantasyRounds: (listener: (rounds: FantasyRound[]) => void) => {
       listener(dashboardTestState.fantasyRounds)
       return vi.fn()
@@ -146,6 +148,11 @@ vi.mock('../lib/repository', () => ({
 describe('menu account', () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    localStorage.removeItem('bandeja-boys:seen-feedback')
+    vi.mocked(repository.subscribeFeedbackRound).mockImplementation((id, listener) => {
+      listener(dashboardTestState.fantasyRounds.find((round) => round.id === id)?.status)
+      return vi.fn()
+    })
     dashboardTestState.userId = 'jury'
     vi.spyOn(window, 'scrollTo').mockImplementation(() => {})
     dashboardTestState.polls = []
@@ -226,13 +233,94 @@ describe('menu account', () => {
     expect(screen.queryByRole('button', { name: 'Modifica lo slot' })).not.toBeInTheDocument()
   })
 
-  it('mostra subito lo slot e rinvia i giudizi pendenti al ritorno in bacheca', async () => {
+  function pendingPoll() {
     const pending = sharedPoll()
     pending.id = 'pending-feedback'
     pending.slots = [{ ...pending.slots[0],
       startsAt: new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString(), bookedAt: 1,
       signups: ['jury', 'a', 'b', 'c'].map((id, index) => ({ id, userId: id, displayName: id, joinedAt: index + 1 })),
     }]
+    return pending
+  }
+
+  it.each([390, 1280])('salta definitivamente anche riaprendo da push su un altro dispositivo a %i px', async (width) => {
+    const previousWidth = window.innerWidth
+    window.innerWidth = width
+    try {
+      dashboardTestState.polls = [pendingPoll()]
+      vi.mocked(repository.dismissMatchFeedbackPrompt).mockImplementationOnce(async (prompt) => {
+        const { id, pollId, slotId, reviewerId } = prompt
+        const response = { id, pollId, slotId, reviewerId, status: 'dismissed' as const, closedAt: Date.now() }
+        dashboardTestState.feedbackResponses = [response]
+        return response
+      })
+      const first = render(<Dashboard />)
+      await userEvent.setup().click(screen.getByRole('button', { name: 'Salta definitivamente' }))
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+      expect(repository.dismissMatchFeedbackPrompt).toHaveBeenCalledOnce()
+      first.unmount()
+      localStorage.removeItem('bandeja-boys:seen-feedback')
+      window.history.replaceState({}, '', '/?feedbackPoll=pending-feedback&feedbackSlot=shared-slot')
+      render(<Dashboard />)
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    } finally {
+      window.innerWidth = previousWidth
+    }
+  })
+
+  it('non apre la scheda da una vecchia push prima della verifica o per un turno annullato', () => {
+    dashboardTestState.polls = [pendingPoll()]
+    window.history.replaceState({}, '', '/?feedbackPoll=pending-feedback&feedbackSlot=shared-slot')
+    vi.mocked(repository.subscribeFeedbackRound).mockImplementationOnce(() => vi.fn())
+    render(<Dashboard />)
+    const [id, receive] = vi.mocked(repository.subscribeFeedbackRound).mock.calls[0]
+    expect(id).toBe('pending-feedback__shared-slot')
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    act(() => receive('void'))
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    expect(localStorage.getItem('bandeja-boys:seen-feedback')).toBeNull()
+  })
+
+  it('rimuove la scheda se il round viene annullato mentre è aperta', () => {
+    dashboardTestState.polls = [pendingPoll()]
+    render(<Dashboard />)
+    expect(screen.getByRole('dialog')).toBeInTheDocument()
+    act(() => vi.mocked(repository.subscribeFeedbackRound).mock.calls[0][1]('void'))
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+  })
+
+  it('salta il turno annullato e propone la partita successiva', () => {
+    dashboardTestState.polls = [pendingPoll(), { ...pendingPoll(), id: 'second' }]
+    vi.mocked(repository.subscribeFeedbackRound).mockImplementationOnce((_, listener) => {
+      listener('void')
+      return vi.fn()
+    })
+    render(<Dashboard />)
+    expect(vi.mocked(repository.subscribeFeedbackRound).mock.calls.map(([id]) => id))
+      .toEqual(['pending-feedback__shared-slot', 'second__shared-slot'])
+    expect(screen.getByRole('dialog')).toBeInTheDocument()
+  })
+
+  it('propone una volta per giocatore anche dopo il riavvio senza risposta, salvo apertura esplicita', () => {
+    dashboardTestState.polls = [pendingPoll()]
+    const first = render(<Dashboard />)
+    expect(screen.getByRole('dialog')).toBeInTheDocument()
+    first.unmount()
+    const second = render(<Dashboard />)
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    second.unmount()
+    window.history.replaceState({}, '', '/?feedbackPoll=pending-feedback&feedbackSlot=shared-slot')
+    const explicit = render(<Dashboard />)
+    expect(screen.getByRole('dialog')).toBeInTheDocument()
+    expect(window.location.search).toBe('')
+    explicit.unmount()
+    dashboardTestState.userId = 'a'
+    render(<Dashboard />)
+    expect(screen.getByRole('dialog')).toBeInTheDocument()
+  })
+
+  it('mostra subito lo slot e rinvia i giudizi pendenti al ritorno in bacheca', async () => {
+    const pending = pendingPoll()
     dashboardTestState.polls = [sharedPoll(), pending]
     window.history.replaceState({}, '', '/#slot/shared-poll/shared-slot')
     render(<Dashboard />)

@@ -713,6 +713,16 @@ describe('pianificazione notifiche', () => {
     })
   })
 
+  it('non invia giudizi per un turno annullato senza bloccare gli altri slot', () => {
+    const players = ['a', 'b', 'c', 'd'].map((id, index) => signup(id, index))
+    const finished = slot('2026-07-20T18:30', players)
+    const result = collectScheduledNotifications(
+      [poll([finished, { ...finished, id: 'other' }])], NOW + 30 * 60 * 1000, [], undefined,
+      [{ id: 'poll-1__slot-1', status: 'void' }],
+    )
+    expect(result.map((item) => item.url)).toEqual(['/?feedbackPoll=poll-1&feedbackSlot=other'])
+  })
+
   it('non invia la richiesta voti prima della scadenza, a formazione incompleta o troppo tardi', () => {
     const players = ['a', 'b', 'c', 'd'].map((id, index) => signup(id, index))
     const finishedSlot = slot('2026-07-20T18:30', players)

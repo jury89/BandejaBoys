@@ -1,7 +1,8 @@
-import { useState, type FormEvent } from 'react'
+import { useEffect, useState, type FormEvent } from 'react'
 import { Bird, CalendarCheck2, Check, FlaskConical, Heart, Send } from 'lucide-react'
 import type { MatchFeedbackLevel, MatchFeedbackPrompt } from '../types'
 import { MATCH_FEEDBACK_LEVELS, padelDateTimeToTimestamp } from '../lib/domain'
+import { rememberShownPrompt } from '../lib/useFeedbackPrompt'
 import { Modal } from './Modal'
 import { ProfileAvatar } from './ProfileAvatar'
 
@@ -39,6 +40,10 @@ export function MatchFeedbackModal({
   const [error, setError] = useState<string | null>(null)
   const selectedCount = prompt.candidates.filter((candidate) => levelsByPlayer[candidate.userId]).length
   const isComplete = selectedCount === prompt.candidates.length
+
+  useEffect(() => {
+    if (!testMode) rememberShownPrompt(prompt)
+  }, [prompt, testMode])
 
   const dismiss = () => {
     if (busy) return
