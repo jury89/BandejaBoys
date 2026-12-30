@@ -30,6 +30,8 @@ const firestoreMocks = vi.hoisted(() => {
     runTransaction: vi.fn((_database: unknown, operation: (current: typeof transaction) => unknown) => (
       operation(transaction)
     )),
+    setDoc: vi.fn(),
+    onSnapshot: vi.fn(),
     writeBatch: vi.fn(() => batch),
   }
 })
@@ -46,6 +48,9 @@ vi.mock('firebase/firestore', async (importOriginal) => {
     collection: firestoreMocks.collection,
     doc: firestoreMocks.doc,
     runTransaction: firestoreMocks.runTransaction,
+    setDoc: firestoreMocks.setDoc,
+    onSnapshot: firestoreMocks.onSnapshot,
+    query: (collection: string) => collection,
     writeBatch: firestoreMocks.writeBatch,
   }
 })
@@ -226,6 +231,46 @@ describe('repository remoto della scelta MVP', () => {
         details: expect.objectContaining({ targetUserId: 'fixed-player' }),
       }),
     )
+  })
+
+  it('salta senza leggere il documento inesistente né modificare aggregati', async () => {
+    const response = await repository.dismissMatchFeedbackPrompt(prompt)
+    expect(firestoreMocks.runTransaction).not.toHaveBeenCalled()
+    expect(firestoreMocks.setDoc).toHaveBeenCalledExactlyOnceWith(
+      'matchFeedbackResponses/poll-1__slot-1__jury', response,
+    )
+    expect(response).toMatchObject({ id: prompt.id, reviewerId: voter.id, status: 'dismissed' })
+    expect(response).not.toHaveProperty('ratings')
+  })
+
+  it('attende tutte le fonti server anche se la cache e le risposte storiche arrivano prima', () => {
+    const receive = vi.fn()
+    const stop = vi.fn()
+    firestoreMocks.onSnapshot.mockReturnValue(stop)
+    const unsubscribe = repository.subscribeMatchFeedbackResponses(voter.id, receive, vi.fn())
+    const [current, mvp, ratings] = firestoreMocks.onSnapshot.mock.calls.map((call) => call[2])
+    current({ metadata: { fromCache: true }, docs: [] })
+    mvp({ metadata: { fromCache: false }, docs: [] })
+    ratings({ metadata: { fromCache: false }, docs: [] })
+    expect(receive).not.toHaveBeenCalled()
+    current({ metadata: { fromCache: false }, docs: [
+      { id: prompt.id, data: () => ({ status: 'dismissed' }) },
+    ] })
+    expect(receive).toHaveBeenCalledExactlyOnceWith([{ id: prompt.id, status: 'dismissed' }])
+    unsubscribe()
+    expect(stop).toHaveBeenCalledTimes(3)
+  })
+
+  it('verifica solo il turno richiesto e ignora la cache prima della conferma del server', () => {
+    const receive = vi.fn()
+    repository.subscribeFeedbackRound('poll-1__slot-1', receive, vi.fn())
+    const [reference, options, snapshot] = firestoreMocks.onSnapshot.mock.calls[0]
+    expect(reference).toBe('fantasyRounds/poll-1__slot-1')
+    expect(options).toEqual({ includeMetadataChanges: true })
+    snapshot({ metadata: { fromCache: true }, data: () => undefined })
+    expect(receive).not.toHaveBeenCalled()
+    snapshot({ metadata: { fromCache: false }, data: () => ({ status: 'void' }) })
+    expect(receive).toHaveBeenCalledExactlyOnceWith('void')
   })
 
   it('salva risposta e tre aggregati dei giudizi in un batch atomico senza letture transazionali', async () => {

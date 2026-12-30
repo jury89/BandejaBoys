@@ -44,6 +44,7 @@ import {
 import { notificationStateLabel, usePushNotifications } from '../lib/notifications'
 import { FEEDBACK_TEST_QUERY_PARAM, isFeedbackTestRequested, makeFeedbackTestPrompt } from '../lib/feedbackTest'
 import { repository } from '../lib/repository'
+import { useFeedbackPrompt } from '../lib/useFeedbackPrompt'
 import { slotElementId, slotTargetFromHash, type SlotNavigationTarget } from '../lib/slotNavigation'
 import { matchesSlotFilter } from '../lib/slotFilters'
 import { usePageScroll } from '../lib/usePageScroll'
@@ -175,7 +176,8 @@ export function Dashboard() {
   const [profileOpen, setProfileOpen] = useState(false)
   const [now, setNow] = useState(() => Date.now())
   const [feedbackResponses, setFeedbackResponses] = useState<MatchFeedbackResponse[]>([])
-  const [feedbackResponsesLoaded, setFeedbackResponsesLoaded] = useState(false)
+  const [loadedReviewer, setLoadedReviewer] = useState<string | null>(null)
+  const feedbackResponsesLoaded = loadedReviewer === user?.id
   const [feedbackSummaries, setFeedbackSummaries] = useState<MatchFeedbackSummary[]>([])
   const [feedbackSummariesLoaded, setFeedbackSummariesLoaded] = useState(false)
   const [matchReports, setMatchReports] = useState<MatchReport[]>([])
@@ -316,10 +318,10 @@ export function Dashboard() {
     if (!feedbackReviewerId) return
     return repository.subscribeMatchFeedbackResponses(feedbackReviewerId, (responses) => {
       setFeedbackResponses(responses)
-      setFeedbackResponsesLoaded(true)
+      setLoadedReviewer(feedbackReviewerId)
     }, (error) => {
       setToast({ message: error.message, tone: 'error' })
-      setFeedbackResponsesLoaded(true)
+      setLoadedReviewer(null)
     })
   }, [feedbackReviewerId])
 
@@ -612,8 +614,6 @@ export function Dashboard() {
       : undefined
 
     const url = new URL(window.location.href)
-    url.searchParams.delete('feedbackPoll')
-    url.searchParams.delete('feedbackSlot')
     url.searchParams.delete(MATCH_REPORT_POLL_QUERY_PARAM)
     url.searchParams.delete(MATCH_REPORT_SLOT_QUERY_PARAM)
     window.history.replaceState({}, '', `${url.pathname}${url.search}${url.hash}`)
@@ -657,15 +657,7 @@ export function Dashboard() {
         }))
       : []
   ), [members, feedbackResponses, feedbackResponsesLoaded, now, polls, user])
-  const activeFeedbackPrompt = useMemo(() => {
-    if (requestedFeedback) {
-      const requested = feedbackPrompts.find((prompt) => (
-        prompt.pollId === requestedFeedback.pollId && prompt.slotId === requestedFeedback.slotId
-      ))
-      if (requested) return requested
-    }
-    return feedbackPrompts[0] ?? null
-  }, [feedbackPrompts, requestedFeedback])
+  const activeFeedbackPrompt = useFeedbackPrompt(feedbackPrompts, requestedFeedback)
   const visibleFeedbackPrompt = dashboardView === 'slot' ? null : activeFeedbackPrompt
   const feedbackTestPrompt = useMemo(() => (
     feedbackTestOpen && user
@@ -676,6 +668,8 @@ export function Dashboard() {
   useEffect(() => {
     if (!requestedFeedback || !feedbackResponsesLoaded || loading) return
     const url = new URL(window.location.href)
+    url.searchParams.delete('feedbackPoll')
+    url.searchParams.delete('feedbackSlot')
     url.searchParams.delete('mvpPoll')
     url.searchParams.delete('mvpSlot')
     url.searchParams.delete('ratePoll')

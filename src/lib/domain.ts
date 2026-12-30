@@ -324,6 +324,11 @@ function getFeedbackPromptForSlot(
   }
 }
 
+// Ordinary matches (including guests) may have no Fanta round at all.
+export function allowsMatchFeedback(status: FantasyRound['status'] | undefined): boolean {
+  return status !== 'void'
+}
+
 export function getPendingMatchFeedbackPrompts(
   polls: PadelPoll[],
   responses: MatchFeedbackResponse[],

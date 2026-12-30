@@ -8,6 +8,7 @@ import {
   query,
   runTransaction,
   serverTimestamp,
+  setDoc,
   where,
   writeBatch,
   type Transaction,
@@ -101,6 +102,11 @@ export interface PadelRepository extends TournamentRepository {
   ): Unsubscribe
   subscribeAllMatchReports(
     listener: (reports: MatchReport[]) => void,
+    onError: (error: Error) => void,
+  ): Unsubscribe
+  subscribeFeedbackRound(
+    roundId: string,
+    listener: (status: FantasyRound['status'] | undefined) => void,
     onError: (error: Error) => void,
   ): Unsubscribe
   subscribeFantasyRounds(
@@ -494,18 +500,23 @@ function remoteRepository(): PadelRepository {
       )
     },
     subscribeMatchFeedbackResponses(reviewerId, listener, onError) {
-      let currentResponses: MatchFeedbackResponse[] = []
-      let legacyMvpResponses: MatchFeedbackResponse[] = []
-      let legacyRatingResponses: MatchFeedbackResponse[] = []
-      const emit = () => listener([
-        ...[...legacyMvpResponses, ...legacyRatingResponses].filter((legacy) => (
-          !currentResponses.some((response) => response.id === legacy.id)
-        )),
-        ...currentResponses,
-      ])
+      let currentResponses: MatchFeedbackResponse[] | undefined
+      let legacyMvpResponses: MatchFeedbackResponse[] | undefined
+      let legacyRatingResponses: MatchFeedbackResponse[] | undefined
+      // An empty cache or the first legacy snapshot cannot confirm that a vote is still pending.
+      const emit = () => {
+        if (!currentResponses || !legacyMvpResponses || !legacyRatingResponses) return
+        const currentIds = new Set(currentResponses.map((response) => response.id))
+        listener([
+          ...[...legacyMvpResponses, ...legacyRatingResponses].filter((legacy) => !currentIds.has(legacy.id)),
+          ...currentResponses,
+        ])
+      }
       const stopCurrent = onSnapshot(
         query(collection(db, 'matchFeedbackResponses'), where('reviewerId', '==', reviewerId)),
+        { includeMetadataChanges: true },
         (snapshot) => {
+          if (snapshot.metadata.fromCache) return
           currentResponses = snapshot.docs.map((item) => ({
             id: item.id,
             ...item.data(),
@@ -516,7 +527,9 @@ function remoteRepository(): PadelRepository {
       )
       const stopLegacyMvp = onSnapshot(
         query(collection(db, 'matchMvpResponses'), where('voterId', '==', reviewerId)),
+        { includeMetadataChanges: true },
         (snapshot) => {
+          if (snapshot.metadata.fromCache) return
           legacyMvpResponses = snapshot.docs.map((item) => {
             const data = item.data() as {
               pollId: string
@@ -540,7 +553,9 @@ function remoteRepository(): PadelRepository {
       )
       const stopLegacyRatings = onSnapshot(
         query(collection(db, 'matchRatingResponses'), where('reviewerId', '==', reviewerId)),
+        { includeMetadataChanges: true },
         (snapshot) => {
+          if (snapshot.metadata.fromCache) return
           legacyRatingResponses = snapshot.docs.map((item) => {
             const data = item.data() as {
               pollId: string
@@ -595,6 +610,16 @@ function remoteRepository(): PadelRepository {
           id: item.id,
           ...item.data(),
         }) as MatchReport)),
+        onError,
+      )
+    },
+    subscribeFeedbackRound(roundId, listener, onError) {
+      return onSnapshot(
+        doc(db, 'fantasyRounds', roundId),
+        { includeMetadataChanges: true },
+        (snapshot) => {
+          if (!snapshot.metadata.fromCache) listener(snapshot.data()?.status)
+        },
         onError,
       )
     },
@@ -954,14 +979,10 @@ function remoteRepository(): PadelRepository {
       })
     },
     async dismissMatchFeedbackPrompt(prompt) {
-      const reference = doc(db, 'matchFeedbackResponses', prompt.id)
-      return runTransaction(db, async (transaction) => {
-        const snapshot = await transaction.get(reference)
-        if (snapshot.exists()) return { id: snapshot.id, ...snapshot.data() } as MatchFeedbackResponse
-        const response = makeFeedbackResponse(prompt, 'dismissed')
-        transaction.set(reference, response)
-        return response
-      })
+      // Reads require an existing reviewerId. Rules allow only creation, never overwriting a vote.
+      const response = makeFeedbackResponse(prompt, 'dismissed')
+      await setDoc(doc(db, 'matchFeedbackResponses', prompt.id), response)
+      return response
     },
     async submitMatchFeedback(prompt, reviewer, ratings) {
       if (prompt.reviewerId !== reviewer.id) {
@@ -1311,6 +1332,11 @@ function localRepository(): PadelRepository {
       window.addEventListener(MATCH_REPORTS_EVENT, notify)
       notify()
       return () => window.removeEventListener(MATCH_REPORTS_EVENT, notify)
+    },
+    subscribeFeedbackRound(roundId, listener, onError) {
+      return this.subscribeFantasyRounds((rounds) => {
+        listener(rounds.find((round) => round.id === roundId)?.status)
+      }, onError)
     },
     subscribeFantasyRounds(listener) {
       const notify = () => listener(reconcileLocalFantasyStore().rounds)

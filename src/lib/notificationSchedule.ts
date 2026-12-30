@@ -10,6 +10,8 @@ import type {
 } from '../types'
 import {
   MAX_STARTERS,
+  allowsMatchFeedback,
+  getFantasyRoundId,
   getMatchFeedbackDueAt,
   getMatchFeedbackResponseId,
   getStarters,
@@ -499,7 +501,9 @@ export function collectScheduledNotifications(
   now = Date.now(),
   feedbackResponses: MatchFeedbackResponse[] = [],
   mondayMotivation?: MondayMotivationSchedule,
+  fantasyRounds: Pick<FantasyRound, 'id' | 'status'>[] = [],
 ): ScheduledNotification[] {
+  const roundStatuses = new Map(fantasyRounds.map((round) => [round.id, round.status]))
   const notifications = collectMondayMotivationNotifications(now, mondayMotivation)
   const closedFeedbackPromptIds = new Set(feedbackResponses.map((response) => response.id))
 
@@ -609,6 +613,7 @@ export function collectScheduledNotifications(
         starters.length === MAX_STARTERS
         && registeredStarters.length >= 2
         && pendingFeedbackRecipientUserIds.length > 0
+        && allowsMatchFeedback(roundStatuses.get(getFantasyRoundId(poll.id, slot.id)))
         && now >= feedbackDueAt
         && now < feedbackDueAt + MATCH_FEEDBACK_NOTIFICATION_WINDOW_MS
       ) {

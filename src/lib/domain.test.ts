@@ -1,6 +1,7 @@
 import {
   DEFAULT_VENUE,
   addGuestSignup,
+  allowsMatchFeedback,
   addSlotToPoll,
   addSignup,
   applyAdminSlotRosterAction,
@@ -943,6 +944,12 @@ describe('giudizi verbali di fine partita', () => {
       .toBe(Date.parse('2026-12-15T08:00:00.000Z'))
     expect(padelDateTimeToTimestamp('2026-07-28T09:00:00.000Z'))
       .toBe(Date.parse('2026-07-28T09:00:00.000Z'))
+  })
+
+  it('esclude i turni annullati e conserva i giudizi delle partite senza Fanta', () => {
+    expect(allowsMatchFeedback('void')).toBe(false)
+    expect(allowsMatchFeedback('open')).toBe(true)
+    expect(allowsMatchFeedback(undefined)).toBe(true)
   })
 
   it('propone i tre compagni trenta minuti dopo la fine di un campo prenotato', () => {
